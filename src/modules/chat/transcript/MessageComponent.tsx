@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bot, GitBranchIcon, PencilIcon, XIcon } from 'lucide-react';
 
@@ -39,7 +39,7 @@ type MessageComponentProps = {
    * Branches the conversation into a new session ending at this message.
    * Absent when the provider cannot copy a transcript prefix.
    */
-  onForkFromMessage?: (message: ChatMessage) => void;
+  onForkFromMessage?: (message: ChatMessage) => Promise<void>;
   /**
    * Goes to the reply a quote in this turn was taken from. The message comes
    * along because the source is looked for among the replies before it.
@@ -77,6 +77,8 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
       (prevMessage?.type === 'user') ||
       (prevMessage?.type === 'tool') ||
       (prevMessage?.type === 'error'));
+  // Keep a failed fork visible at the chosen turn even when scrolled up.
+  const [forkError, setForkError] = useState<string | null>(null);
   const messageRef = useRef<HTMLDivElement | null>(null);
   const dismissSideQuestion = useDismissSideQuestion();
   const handleDismissSideQuestion = useCallback(() => {
@@ -230,7 +232,14 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
                   {onForkFromMessage && message.transcriptAnchorId && (
                     <button
                       type="button"
-                      onClick={() => onForkFromMessage(message)}
+                      onClick={async () => {
+                        setForkError(null);
+                        try {
+                          await onForkFromMessage(message);
+                        } catch (error) {
+                          setForkError(error instanceof Error ? error.message : String(error));
+                        }
+                      }}
                       title={t('message.forkFromHere')}
                       aria-label={t('message.forkFromHere')}
                       className="rounded p-1 opacity-0 transition-opacity hover:bg-muted focus-visible:opacity-100 group-hover:opacity-100"
@@ -243,6 +252,11 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
                   )}
                   <span>{formattedTime}</span>
                 </div>
+                {forkError && (
+                  <div role="alert" className="mt-1 break-words text-sm text-destructive">
+                    {t('message.forkFailed', { message: forkError })}
+                  </div>
+                )}
               </div>
             ) : (
               /* Attachment-only turn: no text bubble, but the timestamp still shows */

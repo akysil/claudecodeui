@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { test, vi } from 'vitest';
 
 import '@/modules/i18n';
+import MessageComponent from '@/modules/chat/transcript/MessageComponent';
+import { api } from '@/shared/api';
+import { UiPreferencesProvider } from '@/shared/context/UiPreferencesContext';
 import type { Project, ProjectSession, ServerEvent } from '@/shared/types';
 
 /**
@@ -46,9 +49,11 @@ vi.mock('@/shared/context/SessionProtectionContext', () => ({
 vi.mock('@/modules/task-master', () => ({
   useTasksSettings: () => ({ tasksEnabled: false, isTaskMasterInstalled: false }),
 }));
-vi.mock('@/modules/command-palette', () => ({ usePaletteOpsRegister: () => {} }));
+vi.mock('@/modules/command-palette', () => ({ usePaletteOps: () => ({}), usePaletteOpsRegister: () => {} }));
 vi.mock('@/modules/chat/hooks/useChatProviderState', () => ({
-  useChatProviderState: () => ({ provider: 'claude', pendingPermissionRequests: [] }),
+  useChatProviderState: ({ selectedSession }: { selectedSession: ProjectSession }) => ({
+    provider: selectedSession.provider, supportsSessionForking: true, pendingPermissionRequests: [],
+  }),
 }));
 vi.mock('@/modules/chat/hooks/useChatSessionState', () => ({
   useChatSessionState: () => ({
@@ -65,7 +70,14 @@ vi.mock('@/modules/chat/hooks/useChatComposerState', () => ({
   }),
 }));
 vi.mock('@/modules/chat/hooks/useSessionStore', () => ({ useSessionStore: () => ({}) }));
-vi.mock('@/modules/chat/transcript/ChatMessagesPane', () => ({ default: () => null }));
+vi.mock('@/modules/chat/transcript/ChatMessagesPane', () => ({
+  default: ({ provider, onForkFromMessage }: React.ComponentProps<typeof MessageComponent>) => provider === 'codex' && (
+    <UiPreferencesProvider>
+      <MessageComponent message={{ type: 'user', content: 'Hello', timestamp: 1, transcriptAnchorId: 'turn' }}
+        prevMessage={null} createDiff={() => []} provider={provider} onForkFromMessage={onForkFromMessage} />
+    </UiPreferencesProvider>
+  ),
+}));
 vi.mock('@/modules/chat/composer/ChatComposer', () => ({
   default: ({ onScheduleMessage }: { onScheduleMessage: (date: Date) => Promise<void> }) => {
     harness.onSchedule = onScheduleMessage;
@@ -115,4 +127,28 @@ test('scheduling during a route switch cannot use the previous chat', async () =
   await act(async () => { await harness.onSchedule!(new Date('2030-01-01')); });
   assert.equal(harness.schedule.mock.calls.length, 1);
   assert.equal(harness.useScheduledMessages.mock.calls.at(-1)?.[0], 'session-b');
+});
+
+test('a rejected fork shows the reason at the user message and a successful retry opens the fork', async () => {
+  const navigate = vi.fn();
+  const fork = vi.spyOn(api, 'forkSession')
+    .mockResolvedValueOnce(Response.json({ error: { message: 'Turn is incomplete' } }, { status: 502 }))
+    .mockResolvedValueOnce(Response.json({ message: 'Session unavailable' }, { status: 404 }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ data: { sessionId: 'fork' } }));
+  try {
+    render(<ChatInterface isActive selectedProject={project} selectedSession={{ ...session, provider: 'codex' }}
+      ws={null} sendMessage={() => {}} onNavigateToSession={navigate} />);
+    const button = screen.getByRole('button', { name: 'Fork from here' });
+    for (const reason of ['Turn is incomplete', 'Session unavailable', 'HTTP 503']) {
+      await act(async () => { fireEvent.click(button); });
+      assert.equal(screen.getByRole('alert').textContent, `Could not fork this conversation: ${reason}`);
+      assert.equal(navigate.mock.calls.length, 0);
+    }
+    await act(async () => { fireEvent.click(button); });
+    assert.ok(!screen.queryByRole('alert'));
+    assert.deepEqual(navigate.mock.calls, [['fork']]);
+  } finally {
+    fork.mockRestore();
+  }
 });

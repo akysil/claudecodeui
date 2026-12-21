@@ -393,6 +393,7 @@
   "message": {
     "editAndResend": "Edit and resend",
     "forkFromHere": "Fork from here",
+    "forkFailed": "Could not fork this conversation: {{message}}",
     "answeredBy": "Answered by {{model}}"
   },
   "quote": {

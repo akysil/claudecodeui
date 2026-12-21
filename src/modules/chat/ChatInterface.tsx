@@ -518,17 +518,13 @@ function ChatInterface({
     const sourceSessionId = selectedSession?.id;
     if (!anchorId || !sourceSessionId) return;
 
-    try {
-      const response = await api.forkSession(sourceSessionId, { upToAnchorId: anchorId });
-      const payload = await response.json();
-      const forkedSessionId = payload?.data?.sessionId;
-      if (!response.ok || typeof forkedSessionId !== 'string') {
-        throw new Error(payload?.message || `HTTP ${response.status}`);
-      }
-      onNavigateToSession?.(forkedSessionId);
-    } catch (error) {
-      console.error('Error forking session:', error);
+    const response = await api.forkSession(sourceSessionId, { upToAnchorId: anchorId });
+    const payload = await response.json().catch(() => null);
+    const forkedSessionId = payload?.data?.sessionId;
+    if (!response.ok || typeof forkedSessionId !== 'string') {
+      throw new Error(payload?.error?.message || payload?.message || `HTTP ${response.status}`);
     }
+    onNavigateToSession?.(forkedSessionId);
   }, [onNavigateToSession, selectedSession?.id]);
 
   const boundScheduleSessionId = selectedSession?.id || currentSessionId || null;
