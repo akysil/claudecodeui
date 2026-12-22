@@ -19,13 +19,13 @@ const AGENT_RUN_PROVIDERS = ['claude', 'cursor', 'codex', 'opencode'];
  *   - codex: `acceptEdits` runs in the `workspace-write` sandbox without approval requests. Codex `default` is not
  *     offered: the Codex runtime cannot surface approval requests (see mapPermissionModeToCodexOptions), so a
  *     request for approval could never be answered;
- *   - opencode: `default` asks in the session's tab;
+ *   - opencode: `default` asks in the session's tab, `acceptEdits` approves file edits once, `plan` uses the plan agent;
  *   - cursor: its CLI cannot ask, so bypass is the only mode.
  */
 export const AGENT_PERMISSION_MODES: Readonly<Record<string, readonly string[]>> = {
   claude: ['bypassPermissions', 'default', 'acceptEdits', 'plan'],
   codex: ['bypassPermissions', 'acceptEdits'],
-  opencode: ['bypassPermissions', 'default'],
+  opencode: ['bypassPermissions', 'default', 'acceptEdits', 'plan'],
   cursor: ['bypassPermissions'],
 };
 
@@ -687,9 +687,10 @@ export function createAgentRouter(dependencies: AgentRouterDependencies): expres
    *                                   Allowed per provider (see GET /api/agent/capabilities):
    *                                   claude: bypassPermissions | default | acceptEdits | plan
    *                                   codex: bypassPermissions | acceptEdits (workspace-write sandbox, never asks)
-   *                                   opencode: bypassPermissions | default;  cursor: bypassPermissions
-   *                                   Claude default/acceptEdits and OpenCode default show approval requests in
-   *                                   the session's tab.
+   *                                   opencode: bypassPermissions | default | acceptEdits | plan
+   *                                   cursor: bypassPermissions
+   *                                   Claude and OpenCode show approval requests in the session's tab in default
+   *                                   and acceptEdits modes. OpenCode may also ask in plan mode if its rules require approval.
    *
    * @param {boolean} unattended - (Optional) Whether nobody will answer the run's MCP elicitation forms.
    *                              Claude only. Default: true
